@@ -192,8 +192,10 @@ end
             (rand(4, 5, 2), (:, [5, 5], 2)),
             (rand(4, 5), (:, 1:2:5)),
             (rand(2, 3), (:, Int[])),
-            # these copy to the CPU
             (rand(ComplexF64, 2, 3), (:, [3, 1, 3])),
+            (rand(ComplexF32, 4, 3), ([1 2; 2 1], 1:2:3)),
+            # these copy to the CPU
+            (rand(Float16, 2, 3), (:, [3, 1, 3])),
             (rand(2, 3), ([CartesianIndex(1, 1), CartesianIndex(1, 1)],)),
         ]
         for (x, inds) in cases
@@ -206,7 +208,7 @@ end
                 dx_gpu = back_gpu(jl(dy))[2]
                 @test Array(unthunk(dx_gpu)) ≈ dx
                 @test Array(dx_gpu.add!(jl(ones(eltype(x), size(x))))) ≈ dx .+ 1
-                on_device = eltype(x) <: Real && !(eltype(inds[1]) <: CartesianIndex)
+                on_device = eltype(x) != Float16 && !(eltype(inds[1]) <: CartesianIndex)
                 inds_plain = Base.to_indices(x, inds_gpu)
                 m = which(ChainRules._∇getindex_gpu!, typeof.((jl(x), jl(dy), inds_plain...)))
                 @test (parentmodule(m) === ext) == on_device
