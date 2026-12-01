@@ -169,8 +169,8 @@ function rrule(::typeof(∇getindex), x, dy, inds...)
 end
 
 # Indexing with repeated indices on a GPU will lead ∇getindex to have race conditions & wrong answers.
-# To avoid this, copy everything back to the CPU.
-# But don't do that for indices which are known to be unique, e.g. `A[1, 2:3, :]` the colon gives Base.Slice:
+# Indices which are known to be unique, e.g. `A[1, 2:3, :]` where the colon gives Base.Slice,
+# can broadcast. Others go through `_∇getindex_gpu!`.
 
 function ∇getindex!(dx::AbstractGPUArray, dy, inds::Integer...)
     view(dx, inds...) .+= Ref(dy)
@@ -182,7 +182,13 @@ function ∇getindex!(
     view(dx, inds...) .+= dy
     return dx
 end
-function ∇getindex!(dx::AbstractGPUArray, dy, inds...)
+function ∇getindex!(dx::AbstractGPUArray, dy, inds::Vararg{Any,N}) where {N}
+    return _∇getindex_gpu!(dx, dy, inds...)
+end
+
+# Copies everything to the CPU. When NNlib is loaded, ChainRulesNNlibExt adds a method
+# which adds atomically on the device instead.
+function _∇getindex_gpu!(dx, dy, inds::Vararg{Any,N}) where {N}
     dx_cpu = adapt(Array, dx)
     view(dx_cpu, adapt(Array, inds)...) .+= adapt(Array, dy)
     copyto!(dx, dx_cpu)

@@ -1,5 +1,5 @@
 using ChainRules,
-    ChainRulesCore, ChainRulesTestUtils, GPUArraysCore, JLArrays, LinearAlgebra, Test
+    ChainRulesCore, ChainRulesTestUtils, GPUArraysCore, JLArrays, LinearAlgebra, NNlib, Test
 
 struct FooTwoField
     x::Float64
@@ -177,9 +177,49 @@ end
         y2, bk2 = rrule(getindex, x_23_gpu, :, 2:3)  # fast path, just broadcast .+=
         @test unthunk(bk2(jl(ones(2,2)))[2]) == jl([0 1 1; 0 1 1])
 
-        y3, bk3 = rrule(getindex, x_23_gpu, 1, [1,1,2])  # slow path, copy to CPU
+        y3, bk3 = rrule(getindex, x_23_gpu, 1, [1, 1, 2])  # repeated indices, NNlib.scatter!
         @test Array(y3) == Array(x_23_gpu)[1, [1,1,2]]
         @test unthunk(bk3(jl(ones(3)))[2]) == jl([2 1 0; 0 0 0])
+    end
+
+    @testset "getindex(::AbstractGPUArray) with repeated indices" begin
+        ext = Base.get_extension(ChainRules, :ChainRulesNNlibExt)
+        cases = [
+            (rand(2, 3), (:, [3, 1, 3])),
+            (rand(Float32, 2, 3), ([2, 2, 1], 2:3)),
+            (rand(2, 3), ([1, 6, 1],)),
+            (rand(4, 3), ([1 2; 2 1], :)),
+            (rand(4, 5, 2), (:, [5, 5], 2)),
+            (rand(4, 5), (:, 1:2:5)),
+            (rand(2, 3), (:, Int[])),
+            # these copy to the CPU
+            (rand(ComplexF64, 2, 3), (:, [3, 1, 3])),
+            (rand(2, 3), ([CartesianIndex(1, 1), CartesianIndex(1, 1)],)),
+        ]
+        for (x, inds) in cases
+            for inds_gpu in (inds, map(i -> i isa Array{Int} ? jl(i) : i, inds))
+                y, back = rrule(getindex, x, inds...)
+                dy = rand(eltype(y), size(y))
+                dx = unthunk(back(dy)[2])
+                y_gpu, back_gpu = rrule(getindex, jl(x), inds_gpu...)
+                @test Array(y_gpu) == y
+                dx_gpu = back_gpu(jl(dy))[2]
+                @test Array(unthunk(dx_gpu)) ≈ dx
+                @test Array(dx_gpu.add!(jl(ones(eltype(x), size(x))))) ≈ dx .+ 1
+                on_device = eltype(x) <: Real && !(eltype(inds[1]) <: CartesianIndex)
+                inds_plain = Base.to_indices(x, inds_gpu)
+                m = which(ChainRules._∇getindex_gpu!, typeof.((jl(x), jl(dy), inds_plain...)))
+                @test (parentmodule(m) === ext) == on_device
+            end
+        end
+        # a cotangent wrapping a GPU array, or on the CPU
+        x, idx = rand(3, 4), [4, 1, 4]
+        dy = rand(3, 3)
+        dx = unthunk(rrule(getindex, x, :, idx)[2](dy)[2])
+        back_gpu = rrule(getindex, jl(x), :, jl(idx))[2]
+        for dy_gpu in (jl(Matrix(dy'))', dy)
+            @test Array(unthunk(back_gpu(dy_gpu)[2])) ≈ dx
+        end
     end
 
     @testset "getindex(::Array{<:AbstractGPUArray})" begin
