@@ -552,6 +552,25 @@ function rrule(::typeof(maximum), x::AbstractArray; dims=:)
     return y, maximum_pullback
 end
 
+# @fastmath maximum lowers to this reduction. Dispatch on the default initializer
+# so that calls with an explicit init keep their own differentiation path.
+function rrule(
+    ::typeof(Base._mapreduce_dim),
+    ::typeof(identity),
+    op::typeof(Base.FastMath.max_fast),
+    init::Base._InitialValue,
+    x::AbstractArray{<:Real},
+    dims,
+)
+    y = Base._mapreduce_dim(identity, op, init, x, dims)
+    _, back = rrule(maximum, x; dims=dims)
+    function fast_maximum_pullback(dy)
+        _, dx = back(dy)
+        return NoTangent(), NoTangent(), NoTangent(), NoTangent(), dx, NoTangent()
+    end
+    return y, fast_maximum_pullback
+end
+
 function frule((_, ẋ), ::typeof(minimum), x; dims=:)
     y, ind = findmin(x; dims=dims)
     return y, ẋ[ind]

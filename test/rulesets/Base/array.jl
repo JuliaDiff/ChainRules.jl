@@ -487,6 +487,32 @@ end
     @test extrema(B, dims=2) == rrule(extrema, B, dims=2)[1]
 end
 
+@testset "@fastmath maximum" begin
+    reduce_max(x, dims) = rrule(
+        Base._mapreduce_dim,
+        identity,
+        Base.FastMath.max_fast,
+        Base._InitialValue(),
+        x,
+        dims,
+    )
+
+    x = [1, 3, 3]
+    y, back = reduce_max(x, :)
+    @test y === (@fastmath maximum(x))
+    @test unthunk(back(2.0)[5]) == [0, 2, 0]
+
+    x = [1.0 4.0; 3.0 4.0]
+    y, back = reduce_max(x, 1)
+    @test y == (@fastmath maximum(x; dims=1))
+    @test unthunk(back([5.0 6.0])[5]) == [0 6; 5 0]
+
+    x = [-0.0, 0.0]
+    @test isequal(first(reduce_max(x, :)), @fastmath maximum(x))
+    @test rrule(Base._mapreduce_dim, identity, Base.FastMath.max_fast, 4.0, x, :) ===
+        nothing
+end
+
 @testset "stack" begin
     # vector container
     xs = [rand(3, 4), rand(3, 4)]
