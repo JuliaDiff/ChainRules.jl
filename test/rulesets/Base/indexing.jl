@@ -177,8 +177,8 @@ end
         y2, bk2 = rrule(getindex, x_23_gpu, :, 2:3)  # fast path, just broadcast .+=
         @test unthunk(bk2(jl(ones(2,2)))[2]) == jl([0 1 1; 0 1 1])
 
-        y3, bk3 = rrule(getindex, x_23_gpu, 1, [1,1,2])  # repeated indices, summed on the host
-        @test Array(y3) == Array(x_23_gpu)[1, [1,1,2]]
+        y3, bk3 = rrule(getindex, x_23_gpu, 1, [1, 1, 2])  # repeated indices, summed on the host
+        @test Array(y3) == Array(x_23_gpu)[1, [1, 1, 2]]
         @test unthunk(bk3(jl(ones(3)))[2]) == jl([2 1 0; 0 0 0])
     end
 
@@ -186,7 +186,8 @@ end
         fallback = which(ChainRules.∇getindex!, Tuple{AbstractGPUArray,Any,Vararg{Any}})
         function uses_fallback(x, dy, inds)
             plain = Base.to_indices(x, inds)
-            return which(ChainRules.∇getindex!, typeof((jl(x), jl(dy), plain...))) == fallback
+            return which(ChainRules.∇getindex!, typeof((jl(x), jl(dy), plain...))) ==
+                   fallback
         end
         cases = [
             # repeated
