@@ -4,7 +4,7 @@ using Adapt: adapt
 using Base.Broadcast: materialize, materialize!, broadcasted, Broadcasted, broadcastable
 using ChainRulesCore
 using Distributed
-using GPUArraysCore: AbstractGPUArray, AbstractGPUArrayStyle, @allowscalar
+using GPUArraysCore: AbstractGPUArray, AbstractGPUArrayStyle, AnyGPUArray, @allowscalar
 using IrrationalConstants: logtwo, logten
 using LinearAlgebra
 using LinearAlgebra.BLAS

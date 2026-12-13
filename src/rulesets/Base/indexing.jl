@@ -190,25 +190,72 @@ function rrule(::typeof(∇getindex), x, dy, inds...)
     return z, ∇getindex_pullback
 end
 
-# Indexing with repeated indices on a GPU will lead ∇getindex to have race conditions & wrong answers.
-# To avoid this, copy everything back to the CPU.
-# But don't do that for indices which are known to be unique, e.g. `A[1, 2:3, :]` the colon gives Base.Slice:
+# On a GPU, broadcasting into `view(dx, inds...)` races when an element of `dx` is written more than once,
+# i.e. when an index repeats. Indices which are all unique (e.g. ranges, `Base.Slice`, `[3, 1]`) broadcast on
+# the device. Otherwise the repeats are summed on the host into a buffer the size of the unique slice, which
+# costs O(length(dy)) rather than O(length(dx)).
 
 function ∇getindex!(dx::AbstractGPUArray, dy, inds::Integer...)
     view(dx, inds...) .+= Ref(dy)
     return dx
 end
-function ∇getindex!(
-    dx::AbstractGPUArray, dy, inds::Vararg{Union{Integer,AbstractUnitRange,Base.Slice},N}
-) where {N}
-    view(dx, inds...) .+= dy
+
+# Indices from `to_indices` which `_dedup_index` handles. Not `AbstractArray{<:Integer}`, which includes
+# `Base.LogicalIndex{Int}` and `Array{Bool}`. Logical masks, arrays of `CartesianIndex` and other index
+# arrays use the method below, which copies everything to the CPU.
+const _GPUIndex = Union{
+    Integer,
+    AbstractRange{<:Integer},
+    Array{<:Union{Signed,Unsigned}},
+    AbstractGPUArray{<:Union{Signed,Unsigned}},
+}
+
+function ∇getindex!(dx::AbstractGPUArray, dy, inds::Vararg{_GPUIndex,N}) where {N}
+    isempty(dy) && return dx
+    host_inds = adapt(Array, inds)
+    # `dy` can be broadcast on the device if it lives there or is isbits, e.g. a `Fill`
+    if (dy isa AnyGPUArray || isbits(dy)) && all(allunique, host_inds)
+        view(dx, inds...) .+= dy
+    else
+        # repeated indices, or a `dy` in host memory
+        deduped = map(_dedup_index, host_inds)
+        u = map(first, deduped)
+        pos = map(last, deduped)
+        acc = zeros(eltype(dx), map(length, u)...)
+        ∇getindex!(acc, adapt(Array, dy), pos...)
+        # a host array cannot be broadcast with device arrays, so upload `acc` first
+        acc_dev = similar(dx, size(acc))
+        copyto!(acc_dev, acc)
+        view(dx, u...) .+= acc_dev
+    end
     return dx
 end
+
 function ∇getindex!(dx::AbstractGPUArray, dy, inds...)
     dx_cpu = adapt(Array, dx)
     view(dx_cpu, adapt(Array, inds)...) .+= adapt(Array, dy)
     copyto!(dx, dx_cpu)
     return dx
+end
+
+"""
+    _dedup_index(i) -> (u, pos)
+
+For an index `i` on the host, returns its unique values `u` and an index `pos` into `u` such that
+`u[pos] == i`, with the dimensions that `i` contributes to `x[..., i, ...]`.
+"""
+_dedup_index(i::Integer) = (i:i, 1)
+function _dedup_index(i::AbstractArray{<:Integer})
+    i isa AbstractRange && allunique(i) && return (i, Base.OneTo(length(i)))
+    u = similar(vec(i), 0)
+    pos = similar(i, Int)
+    slots = Dict{eltype(i),Int}()
+    for (k, v) in pairs(i)
+        p = get!(slots, v, length(u) + 1)
+        p > length(u) && push!(u, v)
+        pos[k] = p
+    end
+    return (u, pos)
 end
 
 #####
