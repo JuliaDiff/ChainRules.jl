@@ -177,9 +177,85 @@ end
         y2, bk2 = rrule(getindex, x_23_gpu, :, 2:3)  # fast path, just broadcast .+=
         @test unthunk(bk2(jl(ones(2,2)))[2]) == jl([0 1 1; 0 1 1])
 
-        y3, bk3 = rrule(getindex, x_23_gpu, 1, [1,1,2])  # slow path, copy to CPU
-        @test Array(y3) == Array(x_23_gpu)[1, [1,1,2]]
+        y3, bk3 = rrule(getindex, x_23_gpu, 1, [1, 1, 2])  # repeated indices, summed on the host
+        @test Array(y3) == Array(x_23_gpu)[1, [1, 1, 2]]
         @test unthunk(bk3(jl(ones(3)))[2]) == jl([2 1 0; 0 0 0])
+    end
+
+    @testset "getindex(::AbstractGPUArray) with index arrays" begin
+        fallback = which(ChainRules.∇getindex!, Tuple{AbstractGPUArray,Any,Vararg{Any}})
+        function uses_fallback(x, dy, inds)
+            plain = Base.to_indices(x, inds)
+            return which(ChainRules.∇getindex!, typeof((jl(x), jl(dy), plain...))) ==
+                   fallback
+        end
+        cases = [
+            # repeated
+            (rand(2, 3), (:, [3, 1, 3])),
+            (rand(Float32, 2, 3), ([2, 2, 1], 2:3)),
+            (rand(2, 3), ([1, 6, 1],)),
+            (rand(4, 3), ([1 2; 2 1], :)),
+            (rand(4, 5, 2), (:, [5, 5], 2)),
+            (rand(2, 3), (:, StepRangeLen(2, 0, 3))),
+            (rand(ComplexF64, 2, 3), (:, Int32[3, 1, 3])),
+            (rand(Float16, 2, 3), (1, [3, 1, 3])),
+            # unique
+            (rand(2, 3), (:, [3, 1])),
+            (rand(4, 5), (:, 1:2:5)),
+            (rand(3, 2), ([2 1], :)),
+            (rand(ComplexF32, 3, 4), (3:-1:1, [4, 2])),
+            # empty
+            (rand(2, 3), (:, Int[])),
+            (rand(2, 3), (Int[], [1, 1])),
+        ]
+        for (x, inds) in cases, gpu_inds in (false, true)
+            inds_ = gpu_inds ? map(i -> i isa Array ? jl(i) : i, inds) : inds
+            y, back = rrule(getindex, x, inds...)
+            dy = rand(eltype(y), size(y))
+            dx = unthunk(back(dy)[2])
+            y_gpu, back_gpu = rrule(getindex, jl(x), inds_...)
+            @test Array(y_gpu) == y
+            for dy_gpu in (jl(dy), dy)  # cotangent on the device, and on the host
+                dx_gpu = back_gpu(dy_gpu)[2]
+                @test Array(unthunk(dx_gpu)) ≈ dx
+                @test Array(dx_gpu.add!(jl(ones(eltype(x), size(x))))) ≈ dx .+ 1
+            end
+            @test !uses_fallback(x, dy, inds_)
+        end
+        # a cotangent wrapping a device array
+        x, idx = rand(3, 4), [4, 1, 4]
+        dy = rand(3, 3)
+        dx = unthunk(rrule(getindex, x, :, idx)[2](dy)[2])
+        @test Array(unthunk(rrule(getindex, jl(x), :, idx)[2](jl(Matrix(dy'))')[2])) ≈ dx
+        # an isbits cotangent, e.g. a reshaped range, with unique and with repeated indices
+        for idx in ([4, 1], [4, 1, 4])
+            dy_bits = reshape(1.0:(3 * length(idx)), 3, length(idx))
+            @test isbits(dy_bits)
+            dx = unthunk(rrule(getindex, x, :, idx)[2](collect(dy_bits))[2])
+            @test Array(unthunk(rrule(getindex, jl(x), :, idx)[2](dy_bits)[2])) ≈ dx
+        end
+        # these still copy everything to the CPU
+        for (x, inds) in [
+            (rand(2, 3), (:, [true, false, true])),
+            (rand(2, 3), ([CartesianIndex(1, 1), CartesianIndex(1, 1)],)),
+        ]
+            y, back = rrule(getindex, x, inds...)
+            dy = rand(size(y)...)
+            @test Array(unthunk(rrule(getindex, jl(x), inds...)[2](jl(dy))[2])) ≈
+                unthunk(back(dy)[2])
+            @test uses_fallback(x, dy, inds)
+        end
+    end
+
+    @testset "_dedup_index" begin
+        @test ChainRules._dedup_index(3) == (3:3, 1)
+        @test ChainRules._dedup_index(2:4) == (2:4, Base.OneTo(3))
+        u, pos = ChainRules._dedup_index([5 2; 5 7])
+        @test u == [5, 2, 7]
+        @test pos == [1 2; 1 3]  # column-major order
+        u, pos = ChainRules._dedup_index(StepRangeLen(2, 0, 3))
+        @test u == [2]
+        @test pos == [1, 1, 1]
     end
 
     @testset "getindex(::Array{<:AbstractGPUArray})" begin
