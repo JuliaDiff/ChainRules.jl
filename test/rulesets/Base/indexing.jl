@@ -1,6 +1,12 @@
 using ChainRules,
     ChainRulesCore, ChainRulesTestUtils, GPUArraysCore, JLArrays, LinearAlgebra, Test
 
+import FiniteDifferences
+
+# For second derivatives, take finite differences of the array entries, not
+# the integer indices and axes stored in a OneElement.
+FiniteDifferences.to_vec(x::ChainRules.OneElement) = FiniteDifferences.to_vec(collect(x))
+
 struct FooTwoField
     x::Float64
     y::Float64
@@ -199,6 +205,16 @@ end
         @test allocs_∇getindex!(dx, rand(3), Base.to_indices(dx, (:, 2))...) == 0
         @test allocs_∇getindex!(dx, rand(2, 2), 2:3, 1:2) == 0
         @test allocs_∇getindex!(dx, 1.0, 2, 3) == 0
+    end
+
+    @testset "scalar indexing keeps OneElement after projection" begin
+        x = zeros(Float32, 2, 3)
+        _, back = rrule(getindex, x, CartesianIndex(2, 3))
+        for dy in (0.1, 0.1 + 2im)
+            dx = unthunk(back(dy)[2])
+            @test dx isa ChainRules.OneElement{Float32}
+            @test dx == Float32[0 0 0; 0 0 0.1]
+        end
     end
 
     @testset "add! agrees with unthunk" begin
