@@ -217,6 +217,14 @@ end
         end
     end
 
+    @testset "real seed for a complex array" begin
+        # FFT plans require a strided input after projection to complex values.
+        _, back = rrule(getindex, zeros(ComplexF64, 2, 3), 2, 3)
+        dx = unthunk(back(1.0)[2])
+        @test dx isa StridedMatrix{ComplexF64}
+        @test dx == ComplexF64[0 0 0; 0 0 1]
+    end
+
     @testset "add! agrees with unthunk" begin
         function test_add!(x, dy, inds...; f=getindex, acc=zero(x))
             dx = rrule(f, x, inds...)[2](dy)[2]
