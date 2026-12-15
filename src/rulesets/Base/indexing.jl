@@ -129,6 +129,13 @@ Base.size(A::OneElement) = map(length, A.axes)
 Base.axes(A::OneElement) = A.axes
 Base.getindex(A::OneElement{T,N}, i::Vararg{Int,N}) where {T,N} = ifelse(i==A.ind, A.val, zero(T))
 
+# ProjectTo maps the scalar projector over the cotangent when the element types
+# differ. Real projections preserve zero, so only the stored value needs it.
+# Keep the usual array for complex projections used by FFT pullbacks.
+function Base.map(project::ProjectTo{<:Real}, A::OneElement)
+    return OneElement(project(A.val), A.ind, A.axes)
+end
+
 function ChainRulesCore.add!!(xs::AbstractArray{<:Any,N}, oe::OneElement{<:Any,N}) where {N}
     if !ChainRulesCore.is_inplaceable_destination(xs)
         xs = collect(xs)
