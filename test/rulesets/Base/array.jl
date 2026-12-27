@@ -55,6 +55,11 @@ end
         # Nonnumber types
         test_frule(Base.vect, (1.0, 2.0), (1.0, 2.0))
         test_rrule(Base.vect, (1.0, 2.0), (1.0, 2.0))
+
+        # Only the first element of the vector participates in the gradient.
+        _, back = rrule(Base.vect, (1.0,), (2.0,))
+        t = Tangent{Tuple{Float64}}(1.0)
+        @test back([t, ZeroTangent()]) == (NoTangent(), t, ZeroTangent())
     end
     @testset "inhomogeneous type" begin
         # fwd
