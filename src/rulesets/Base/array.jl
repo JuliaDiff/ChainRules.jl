@@ -38,7 +38,10 @@ end
 # Case of uniform type `T`: the data passes straight through,
 # so no projection should be required.
 function rrule(::typeof(Base.vect), X::Vararg{T, N}) where {T, N}
-    vect_pullback(ȳ) = (NoTangent(), NTuple{N}(ȳ)...)
+    function vect_pullback(ȳ)
+        dY = unthunk(ȳ)
+        return (NoTangent(), ntuple(n -> dY[n], Val(N))...)
+    end
     return Base.vect(X...), vect_pullback
 end
 
@@ -51,7 +54,7 @@ function rrule(
     projects = map(ProjectTo, X)
     function vect_pullback(ȳ)
         dY = unthunk(ȳ)
-        X̄ = ntuple(n -> projects[n](dY[n]), N)
+        X̄ = ntuple(n -> projects[n](dY[n]), Val(N))
         return (NoTangent(), X̄...)
     end
     return Base.vect(X...), vect_pullback
@@ -61,7 +64,7 @@ end
 function rrule(::typeof(Base.vect), X::Vararg{Any,N}) where {N}
     function vect_pullback(ȳ)
         dY = unthunk(ȳ)
-        return (NoTangent(), ntuple(n -> dY[n], N)...)
+        return (NoTangent(), ntuple(n -> dY[n], Val(N))...)
     end
     return Base.vect(X...), vect_pullback
 end

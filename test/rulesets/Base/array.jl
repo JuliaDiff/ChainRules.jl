@@ -52,9 +52,26 @@ end
         test_rrule(Base.vect, randn(2, 2), randn(3, 3))
         test_frule(Base.vect, randn(2, 2), randn(3, 3))
 
+        # Inferred for many elements
+        test_rrule(Base.vect, ntuple(float, 11)...)
+
         # Nonnumber types
         test_frule(Base.vect, (1.0, 2.0), (1.0, 2.0))
         test_rrule(Base.vect, (1.0, 2.0), (1.0, 2.0))
+
+        # Cotangents of the elements can have different types, e.g. if some elements are unused
+        _, back = rrule(Base.vect, (1.0,), (2.0,))
+        t = Tangent{Tuple{Float64}}(1.0)
+        @test back([t, ZeroTangent()]) === (NoTangent(), t, ZeroTangent())
+
+        # The cotangent of the whole vector can be zero
+        @test @inferred(back(ZeroTangent())) === (NoTangent(), ZeroTangent(), ZeroTangent())
+
+        # Inferred for many elements, also if thunked
+        _, back_many = rrule(Base.vect, ntuple(i -> (float(i),), 40)...)
+        ts = fill(t, 40)
+        @test @inferred(back_many(ts)) === (NoTangent(), ts...)
+        @test @inferred(back_many(@thunk(ts))) === (NoTangent(), ts...)
     end
     @testset "inhomogeneous type" begin
         # fwd
@@ -66,6 +83,11 @@ end
         ) # tolerance due to Float32.
         test_rrule(Base.vect, 5.0, randn(3, 3); check_inferred=false)
         test_rrule(Base.vect, (5.0, 4.0), (y=randn(3),); check_inferred=false)
+
+        # Inferred for many elements
+        _, back = rrule(Base.vect, :a, ntuple(float, 10)...)
+        ȳ = rand(11)
+        @test @inferred(back(ȳ)) === (NoTangent(), ȳ...)
     end
     @testset "_instantiate_zeros" begin
         # This is an internal function also used for `cat` etc.
