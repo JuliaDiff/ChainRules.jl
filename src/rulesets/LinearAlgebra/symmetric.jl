@@ -440,6 +440,10 @@ end
 
 _isindomain(f, x) = true
 _isindomain(::Union{typeof(acos),typeof(asin)}, x::Real) = -1 ≤ x ≤ 1
+# LinearAlgebra.jl#1360 added complex continuation for matrix atanh.
+@static if VERSION >= v"1.13.0-DEV.887"
+    _isindomain(::typeof(atanh), x::Real) = -1 ≤ x ≤ 1
+end
 _isindomain(::typeof(acosh), x::Real) = x ≥ 1
 _isindomain(::Union{typeof(log),typeof(sqrt)}, x::Real) = x ≥ 0
 

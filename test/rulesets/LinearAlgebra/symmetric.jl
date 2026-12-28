@@ -326,6 +326,21 @@ using ChainRulesTestUtils: _fdm
             return TA(parent(ΔA) ./ opnorm(ΔA), uplo)
         end
 
+        @testset "atanh outside the real scalar domain" begin
+            A = Hermitian([2.0 0.0; 0.0 0.5])
+            E = Hermitian([0.0 1.0; 1.0 0.0])
+            if VERSION >= v"1.13.0-DEV.887"
+                Y, back = rrule(atanh, A)
+                @test typeof(Y) === typeof(atanh(A))
+                @test Y ≈ atanh(A)
+                @test last(frule((NoTangent(), E), atanh, A)) ≈ (im * π / 3) .* E
+                @test last(back(im .* E)) ≈ (π / 3) .* E
+            else
+                @test_throws DomainError rrule(atanh, A)
+                @test_throws DomainError frule((NoTangent(), E), atanh, A)
+            end
+        end
+
         # Adapted From ChainRulesTestUtils._is_inferable
         function is_inferable(f, A)
             try
