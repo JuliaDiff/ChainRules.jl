@@ -56,10 +56,23 @@ end
         test_frule(Base.vect, (1.0, 2.0), (1.0, 2.0))
         test_rrule(Base.vect, (1.0, 2.0), (1.0, 2.0))
 
-        # Only the first element of the vector participates in the gradient.
+        # Cotangents of the elements can have different types, e.g. if some elements are unused
         _, back = rrule(Base.vect, (1.0,), (2.0,))
         t = Tangent{Tuple{Float64}}(1.0)
-        @test back([t, ZeroTangent()]) == (NoTangent(), t, ZeroTangent())
+        @test back([t, ZeroTangent()]) === (NoTangent(), t, ZeroTangent())
+        ȳ = Union{typeof(t),ZeroTangent}[t, ZeroTangent()]
+        @test back(ȳ) === (NoTangent(), t, ZeroTangent())
+        @test only(Base.return_types(back, Tuple{typeof(ȳ)})) <:
+            Tuple{NoTangent,Vararg{Union{typeof(t),ZeroTangent},2}}
+
+        # The cotangent of the whole vector can be zero
+        @test @inferred(back(ZeroTangent())) === (NoTangent(), ZeroTangent(), ZeroTangent())
+
+        # Inferred for many elements, also if thunked
+        _, back_many = rrule(Base.vect, ntuple(i -> (float(i),), 40)...)
+        ts = fill(t, 40)
+        @test @inferred(back_many(ts)) === (NoTangent(), ts...)
+        @test @inferred(back_many(@thunk(ts))) === (NoTangent(), ts...)
     end
     @testset "inhomogeneous type" begin
         # fwd
