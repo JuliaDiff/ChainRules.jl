@@ -291,6 +291,15 @@ using ChainRulesTestUtils: _fdm
     end
 
     @testset "Symmetric/Hermitian matrix functions" begin
+        # `atanh(A)` throws for eigenvalues outside [-1, 1] before JuliaLang/LinearAlgebra.jl#1360
+        atanh_is_continued = try
+            atanh(Hermitian(fill(2.0, 1, 1)))
+            true
+        catch e
+            e isa DomainError || rethrow()
+            false
+        end
+
         # generate random matrices of type TA in the domain of f
         function rand_matfun_input(f, TA, T, uplo, n, hermout)
             U = Matrix(qr(randn(T, n, n)).Q)
@@ -314,6 +323,10 @@ using ChainRulesTestUtils: _fdm
                 else
                     randn(real(T), n)
                 end
+                if f === atanh && atanh_is_continued
+                    # leave the domain on both sides, away from the singularities at ±1
+                    λ[1:2] .= (-1.5, 1.5)
+                end
             end
             return TA(U * Diagonal(λ) * U', uplo)
         end
@@ -324,21 +337,6 @@ using ChainRulesTestUtils: _fdm
         function rand_matfun_tangent(TA, T, n, uplo=:U)
             ΔA = TA(randn(T, n, n), uplo)
             return TA(parent(ΔA) ./ opnorm(ΔA), uplo)
-        end
-
-        @testset "atanh outside the real scalar domain" begin
-            A = Hermitian([2.0 0.0; 0.0 0.5])
-            E = Hermitian([0.0 1.0; 1.0 0.0])
-            if VERSION >= v"1.13.0-DEV.887"
-                Y, back = rrule(atanh, A)
-                @test typeof(Y) === typeof(atanh(A))
-                @test Y ≈ atanh(A)
-                @test last(frule((NoTangent(), E), atanh, A)) ≈ (im * π / 3) .* E
-                @test last(back(im .* E)) ≈ (π / 3) .* E
-            else
-                @test_throws DomainError rrule(atanh, A)
-                @test_throws DomainError frule((NoTangent(), E), atanh, A)
-            end
         end
 
         # Adapted From ChainRulesTestUtils._is_inferable

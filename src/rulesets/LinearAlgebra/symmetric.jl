@@ -440,7 +440,7 @@ end
 
 _isindomain(f, x) = true
 _isindomain(::Union{typeof(acos),typeof(asin)}, x::Real) = -1 ≤ x ≤ 1
-# LinearAlgebra.jl#1360 added complex continuation for matrix atanh.
+# before JuliaLang/LinearAlgebra.jl#1360, `atanh(A)` throws a `DomainError` for eigenvalues outside [-1, 1]
 @static if VERSION >= v"1.13.0-DEV.887"
     _isindomain(::typeof(atanh), x::Real) = -1 ≤ x ≤ 1
 end
