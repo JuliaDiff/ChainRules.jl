@@ -291,6 +291,15 @@ using ChainRulesTestUtils: _fdm
     end
 
     @testset "Symmetric/Hermitian matrix functions" begin
+        # `atanh(A)` throws for eigenvalues outside [-1, 1] before JuliaLang/LinearAlgebra.jl#1360
+        atanh_is_continued = try
+            atanh(Hermitian(fill(2.0, 1, 1)))
+            true
+        catch e
+            e isa DomainError || rethrow()
+            false
+        end
+
         # generate random matrices of type TA in the domain of f
         function rand_matfun_input(f, TA, T, uplo, n, hermout)
             U = Matrix(qr(randn(T, n, n)).Q)
@@ -313,6 +322,11 @@ using ChainRulesTestUtils: _fdm
                     1.8 .* rand(real(T), n) .- 0.9
                 else
                     randn(real(T), n)
+                end
+                if f === atanh && atanh_is_continued
+                    # leave the domain on both sides, away from the singularities at ±1
+                    λ[1] = -1.5
+                    λ[2] = 1.5
                 end
             end
             return TA(U * Diagonal(λ) * U', uplo)
