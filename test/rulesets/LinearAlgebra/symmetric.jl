@@ -325,7 +325,8 @@ using ChainRulesTestUtils: _fdm
                 end
                 if f === atanh && atanh_is_continued
                     # leave the domain on both sides, away from the singularities at ±1
-                    λ[1:2] .= (-1.5, 1.5)
+                    λ[1] = -1.5
+                    λ[2] = 1.5
                 end
             end
             return TA(U * Diagonal(λ) * U', uplo)
