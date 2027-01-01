@@ -138,6 +138,16 @@ function rrule(::typeof(lu), A::StridedMatrix, pivot::Union{RowMaximum,NoPivot};
     return F, lu_pullback
 end
 
+# The default pivot for a strided matrix is RowMaximum().
+function rrule(::typeof(lu), A::StridedMatrix; kwargs...)
+    F, back = rrule(lu, A, RowMaximum(); kwargs...)
+    function lu_default_pullback(ΔF)
+        _, ΔA, _ = back(ΔF)
+        return NoTangent(), ΔA
+    end
+    return F, lu_default_pullback
+end
+
 #####
 ##### functions of `LU`
 #####
@@ -216,8 +226,10 @@ function _svd_pullback(Ȳ::Tangent, F)
     return (NoTangent(), ∂X)
 end
 _svd_pullback(Ȳ::AbstractThunk, F) = _svd_pullback(unthunk(Ȳ), F)
-function rrule(::typeof(svd), X::AbstractMatrix{<:Real})
-    F = svd(X)
+function rrule(::typeof(svd), X::AbstractMatrix{<:Real}; kwargs...)
+    # The reverse rule below assumes a thin factorization.
+    get(kwargs, :full, false) && return nothing
+    F = svd(X; kwargs...)
     svd_pullback(ȳ) = _svd_pullback(ȳ, F)
     return F, svd_pullback
 end
