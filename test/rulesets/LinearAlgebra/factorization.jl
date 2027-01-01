@@ -90,6 +90,11 @@ end
             end
         end
         @testset "lu rrule" begin
+            @testset "default pivot" for T in (Float64, ComplexF64), m in (7, 10, 13)
+                A = randn(T, m, n)
+                test_rrule(lu, A)
+                test_rrule(lu, A; fkwargs=(; check=false))
+            end
             @testset "lu(A::Matrix{$T}, $pivot) for size(A)=($m, $n)" for
                 T in (Float64, ComplexF64),
                 pivot in (RowMaximum(), NoPivot()),
@@ -144,6 +149,11 @@ end
 
     @testset "singular value decomposition" begin
         @testset "svd" begin
+            @testset "thin SVD keywords" for (m, n) in ((3, 4), (5, 3), (4, 4))
+                X = randn(m, n)
+                test_rrule(svd, X; fkwargs=(; full=false), check_inferred=false, atol=1e-6, rtol=1e-6)
+                @test isnothing(rrule(svd, X; full=true))
+            end
             for n in [4, 6, 10], m in [3, 5, 9]
                 @testset "($n x $m) svd" begin
                     X = randn(n, m)
